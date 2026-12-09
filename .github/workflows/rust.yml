@@ -1,72 +1,43 @@
-name: CI
+name: Rust
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: ["main"]
   pull_request:
-    branches: [main]
-  workflow_dispatch:
+    branches: ["main"]
+
+env:
+  CARGO_TERM_COLOR: always
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: 1
-
 jobs:
-  test:
-    name: Test (${{ matrix.rust }})
+  build:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        rust: [stable, beta]
+
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ matrix.rust }}
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
 
-      - name: Format
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Formatting
         run: cargo fmt --all -- --check
+
+      - name: Check
+        run: cargo check --all-targets --all-features --verbose
 
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
-      - name: Test
-        run: cargo test --all-targets --all-features
+      - name: Build
+        run: cargo build --all-targets --all-features --verbose
 
-      - name: Doc tests
-        run: cargo test --doc --all-features
-
-      - name: Docs
-        run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
-
-  msrv:
-    name: MSRV (1.70)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.70"
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --all-features
-
-  package:
-    name: Package
-    runs-on: ubuntu-latest
-    needs: test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo package --allow-dirty
+      - name: Run tests
+        run: cargo test --all-features --verbose

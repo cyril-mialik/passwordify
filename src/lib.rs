@@ -126,6 +126,18 @@ impl Rules {
         self.max_special >= value
     }
 
+    /// Returns `true` if the special-character configuration is valid:
+    /// either no special characters are required, or at least one is allowed.
+    pub fn check_empty_special_chars_with_min(&self) -> bool {
+        !(self.min_special > 0 && self.special_chars.is_empty())
+    }
+
+    /// Returns `true` if the special-character configuration is valid:
+    /// the minimum does not exceed the number of allowed special characters.
+    pub fn check_special_min_exceeds_set(&self) -> bool {
+        self.min_special <= self.special_chars.len()
+    }
+
     /// Check if a char is the special char
     pub fn is_special_char(&self, c: char) -> bool {
         self.special_chars.contains(&c)
@@ -322,6 +334,17 @@ impl PasswordValidator {
     /// Validates a password. The password is trimmed of leading and
     /// trailing whitespace first. Returns the normalized password on success.
     pub fn validate(&self, password: &str) -> Result<String, ValidationError> {
+        let trimmed = self.normalize(password)?;
+
+        self.check_characters(trimmed)?;
+        self.check_length(trimmed)?;
+        self.check_counts(trimmed)?;
+
+        Ok(trimmed.to_owned())
+    }
+
+    /// Trims the password and rejects empty input or inner whitespace.
+    fn normalize<'a>(&self, password: &'a str) -> Result<&'a str, ValidationError> {
         let trimmed = password.trim();
 
         if trimmed.is_empty() {
@@ -332,14 +355,25 @@ impl PasswordValidator {
             return Err(ValidationError::ContainsWhitespace);
         }
 
-        if let Some(c) = trimmed
+        Ok(trimmed)
+    }
+
+    /// Rejects any character that is not a Latin letter, a digit,
+    /// or an allowed special character.
+    fn check_characters(&self, password: &str) -> Result<(), ValidationError> {
+        if let Some(c) = password
             .chars()
             .find(|c| !is_latin_letter(*c) && !is_digit(*c) && !self.rules.is_special_char(*c))
         {
             return Err(ValidationError::ForbiddenCharacter(c));
         }
 
-        let len = trimmed.chars().count();
+        Ok(())
+    }
+
+    /// Checks the total password length against the configured range.
+    fn check_length(&self, password: &str) -> Result<(), ValidationError> {
+        let len = password.chars().count();
 
         if !self.rules.check_min_length_rule(len) {
             return Err(ValidationError::TooShort {
@@ -355,9 +389,15 @@ impl PasswordValidator {
             });
         }
 
-        let letters_count = trimmed.chars().filter(|c| is_latin_letter(*c)).count();
-        let digits_count = trimmed.chars().filter(|c| is_digit(*c)).count();
-        let specials_count = trimmed
+        Ok(())
+    }
+
+    /// Counts letters, digits and special characters and checks each
+    /// count against the configured range.
+    fn check_counts(&self, password: &str) -> Result<(), ValidationError> {
+        let letters_count = password.chars().filter(|c| is_latin_letter(*c)).count();
+        let digits_count = password.chars().filter(|c| is_digit(*c)).count();
+        let specials_count = password
             .chars()
             .filter(|c| self.rules.special_chars.contains(c))
             .count();
@@ -404,7 +444,7 @@ impl PasswordValidator {
             });
         }
 
-        Ok(trimmed.to_owned())
+        Ok(())
     }
 }
 
@@ -479,6 +519,14 @@ impl PasswordValidatorBuilder {
 
     /// Builds a [`PasswordValidator`] while validating the configuration.
     pub fn build(self) -> Result<PasswordValidator, BuilderError> {
+        self.validate_ranges()?;
+        self.validate_special_chars()?;
+
+        Ok(PasswordValidator { rules: self.rules })
+    }
+
+    /// Checks that every range is valid (`min <= max`).
+    fn validate_ranges(&self) -> Result<(), BuilderError> {
         let rules = &self.rules;
 
         if !rules.check_length_rule() {
@@ -513,11 +561,18 @@ impl PasswordValidatorBuilder {
             });
         }
 
-        if rules.min_special > 0 && rules.special_chars.is_empty() {
+        Ok(())
+    }
+
+    /// Checks that the special-character set is consistent with the rules.
+    fn validate_special_chars(&self) -> Result<(), BuilderError> {
+        let rules = &self.rules;
+
+        if !rules.check_empty_special_chars_with_min() {
             return Err(BuilderError::EmptySpecialCharsWithRequirement);
         }
 
-        if rules.min_special > rules.special_chars.len() {
+        if !rules.check_special_min_exceeds_set() {
             return Err(BuilderError::SpecialMinExceedsSet {
                 min: rules.min_special,
                 set: rules.special_chars.len(),
@@ -536,7 +591,7 @@ impl PasswordValidatorBuilder {
             return Err(BuilderError::SpecialCharIsAlphanumeric(*c));
         }
 
-        Ok(PasswordValidator { rules: self.rules })
+        Ok(())
     }
 }
 
